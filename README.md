@@ -1,295 +1,52 @@
-# attendence  
-**Smart, real‑time face‑recognition attendance system built with Flask & Next.js**  
+# Attendence — face-recognition attendance (Flask + Next.js)
 
----  
+Mark attendance by uploading a face image: the Flask backend detects faces (OpenCV Haar), matches them against enrolled photos, and writes a once-per-day CSV register. The Next.js UI (Clerk auth) is the front end. **Privacy note:** face photos are biometric data — see [SECURITY.md](SECURITY.md) before enrolling anyone.
 
-## Badges  
-| | |
-|---|---|
-| ![Python](https://img.shields.io/badge/python-3.10%2B-blue) | ![License](https://img.shields.io/badge/license-MIT-green) |
-| ![Node](https://img.shields.io/badge/node-18%2B-success) | _(no CI badges detected)_ |
+## Layout
+| Part | Path | Deploy |
+|---|---|---|
+| Backend API (Flask) | `face__recognition-main/face_recognition_flask/` | Docker / Render (`render.yaml` at root) |
+| UI (Next.js 14) | `face__recognition-main/UI/` | Vercel |
 
----  
-
-## 📖 Short description  
-`attendence` is an open‑source, end‑to‑end solution that automatically records employee or student presence using live webcam feeds and state‑of‑the‑art face‑recognition algorithms. The backend is a lightweight Flask API that handles image processing, model inference and persistence, while the frontend is a modern Next.js application styled with Tailwind CSS and secured with Clerk authentication. It is designed for small‑to‑medium organisations that need a privacy‑first, on‑premise alternative to cloud‑based time‑tracking services.  
-
----  
-
-## ✨ Features  
-- **Live video capture** – Streams webcam frames to the server in real time without storing raw footage.  
-- **Accurate face matching** – Leverages the `face_recognition` Python library (based on dlib) to compare live faces against a pre‑registered gallery.  
-- **Automatic attendance logging** – Successful matches are persisted with timestamps, user ID and location metadata.  
-- **Role‑based UI** – Clerk integration provides secure sign‑in, role management and protected API routes.  
-- **Responsive design** – Tailwind‑CSS + `tailwind-merge` ensures the UI works on desktop, tablet and mobile browsers.  
-- **Extensible middleware** – Centralised Next.js middleware (`middleware.ts`) makes it trivial to add rate‑limiting, logging or custom auth checks.  
-- **Zero‑vendor lock‑in** – All components run locally; no external SaaS APIs are required.  
-- **Docker‑ready** – The repo includes a `Dockerfile` (not shown) that can spin up the Flask API and Next.js UI together.  
-
----  
-
-## 📋 Table of Contents  
-- [Project title](#attendence)  
-- [Badges row](#badges)  
-- [Short description](#-short-description)  
-- [✨ Features](#-features)  
-- [🏗️ Architecture / How it works](#-architecture--how-it-works)  
-- [⚙️ Prerequisites](#-prerequisites)  
-- [🚀 Installation](#-installation)  
-- [📖 Quick Start](#-quick-start)  
-- [🔧 Configuration](#-configuration)  
-- [📚 API Reference / Usage](#-api-reference--usage)  
-- [🗂️ Project Structure](#-project-structure)  
-- [🧪 Running Tests](#-running-tests)  
-- [🤝 Contributing](#-contributing)  
-- [📄 License](#-license)  
-
----  
-
-## 🏗️ Architecture / How it works  
-```
-+-------------------+          HTTP/JSON          +-------------------+
-|   Next.js UI      | <-------------------------> |   Flask API       |
-| (React + Tailwind)|   /api/attendance          | (face_recognition)|
-+-------------------+                            +-------------------+
-        |                                                |
-        | 1. User logs in via Clerk (JWT)                |
-        | 2. UI captures webcam frames (canvas)          |
-        | 3. Frames are POSTed to /api/recognize          |
-        | 4. Flask decodes image, runs face_recognition  |
-        | 5. Match → DB entry (SQLite/PostgreSQL)        |
-        | 6. API returns {status, name, timestamp}       |
-        | 7. UI updates attendance table in real time    |
-```
-
-* **Frontend (`face__recognition-main/UI`)** – Built with Next.js 13, uses `clerkMiddleware` to protect routes, Tailwind for styling, and a tiny utility (`cn`) that merges class names safely.  
-* **Backend (`face__recognition-main/face_recognition_flask`)** – A Flask app running inside a virtual environment. It loads known face encodings from a folder, receives base64‑encoded frames, and returns a JSON payload indicating success or failure.  
-* **Database** – Not shipped in the sample but can be swapped (SQLite for local dev, PostgreSQL for production).  
-* **Auth** – Clerk handles user management; the JWT is verified on the Flask side (implementation left to the developer).  
-
----  
-
-## ⚙️ Prerequisites  
-| Component | Minimum version | Why |
-|-----------|----------------|-----|
-| Python    | 3.10+          | `face_recognition` requires Python 3.10+ and a recent `dlib` wheel. |
-| Node.js   | 18+            | Required for Next.js 13 and the Tailwind build pipeline. |
-| npm / yarn| any            | Package manager for the UI. |
-| OpenCV (system lib) | 4.5+ | Used by `face_recognition` for image handling. |
-| Git       | any            | To clone the repository. |
-| (Optional) Docker | 20.10+ | For containerised development. |
-
----  
-
-## 🚀 Installation  
-
-### 1️⃣ Clone the repository  
+## Quick start
 ```bash
-git clone https://github.com/ARtoRiAs10/attendence.git
-cd attendence
-```
-
-### 2️⃣ Set up the **backend** (Flask)  
-```bash
-# Navigate to the Flask project
+# Backend
 cd face__recognition-main/face_recognition_flask
-
-# Create a virtual environment
-python -m venv venv
-source venv/bin/activate   # Windows: venv\Scripts\activate
-
-# Upgrade pip and install dependencies
-pip install --upgrade pip
-pip install -r requirements.txt   # (you may need to create this file)
-# Install system dependencies for dlib if pip fails
-# Ubuntu example:
-# sudo apt-get install -y build-essential cmake libopenblas-dev liblapack-dev
-# pip install dlib face_recognition
+pip install -r requirements.txt
+ADMIN_TOKEN=dev-token PORT=8080 python app.py     # /health, /, POST /start, POST /add (X-Admin-Token)
+# UI
+cd ../UI && npm ci && npm run dev
 ```
 
-### 3️⃣ Set up the **frontend** (Next.js)  
+## Tests & benchmarks
 ```bash
-cd ../../UI   # back to UI root
-npm install   # or `yarn install`
-# Build Tailwind CSS
-npm run build   # assumes a script "build" exists in package.json
+cd face__recognition-main/face_recognition_flask && ruff check . && python -m pytest tests -q && python benchmarks/bench.py
+cd ../UI && npm run typecheck && npm test && npm run build
 ```
 
-### 4️⃣ Run both services (development mode)  
-```bash
-# Terminal 1 – Flask API
-cd ../../face__recognition-main/face_recognition_flask
-source venv/bin/activate
-flask run   # defaults to http://127.0.0.1:5000
+## Benchmark results (before → after)
+Synthetic-embedding benchmark (200 enrolled + 100 impostor; baseline = raw-Euclidean forced-choice). Full method: [BENCHMARKS.md](BENCHMARKS.md).
 
-# Terminal 2 – Next.js UI
-cd ../../UI
-npm run dev   # defaults to http://localhost:3000
-```
+| Metric | Before | After | Improvement |
+|---|---|---|---|
+| Overall correct decisions | 62.7% | **91.3%** | **+28.7 pp** |
+| Closed-set accuracy | 94.0% | **97.5%** | +3.5 pp |
+| Impostor rejection | 0% (never rejects) | **79.0%** | new capability |
+| Tests | 0 | **24 passing** (21 backend + 3 UI) | backend core 97% coverage |
+| Tracked junk/secrets | 860 venv files + `.env` secret | **removed from tracking** | — |
 
-Visit `http://localhost:3000` and sign in with Clerk to start recording attendance.  
+## What improved — X improved Y by doing Z
+| X (before) | Improved Y (after) | By doing Z |
+|---|---|---|
+| Raw-pixel KNN, forced choice (62.7% overall) | **91.3% overall (+28.7 pp)** | Cosine-to-centroid matcher with rejection threshold (`attendance_core.FaceMatcher`) — unknowns no longer force-matched |
+| Pickle model `joblib.load` (code-exec on load) | JSON centroids only | Training writes `centroids.json`; loading parses data, never executes |
+| Open enrollment + path traversal via username | Admin-gated, validated enrollment | `ADMIN_TOKEN` fail-closed gate, regex name/roll validation, traversal tests |
+| Committed venv + Clerk `.env` | Clean tree, documented rotation | `git rm --cached`, `.gitignore`, `.env.example` (secret still in history — rotate it) |
+| `debug=True`, ignored TS errors in build | Hardened config, gates restored | Env-gated debug, CORS allowlist + security headers, `ignoreBuildErrors` removed (tsc clean), CI both stacks |
 
----  
+## Deployment
+UI: **Vercel** (already the CORS origin `attendence-lilac.vercel.app`). Backend: **Render** via root `render.yaml` (Docker, `/health`), or `docker compose` with the backend `Dockerfile`. Set `ADMIN_TOKEN`, `CORS_ORIGINS`, and rotate the Clerk secret in each platform's secret store. No platform account was available in the sandbox; local Docker build was attempted but the sandbox network timed out reaching PyPI (retried) — CI builds the image on GitHub.
 
-## 📖 Quick Start  
-
-```bash
-# After the two services are running, open a browser:
-open http://localhost:3000
-```
-
-1. **Log in** with your Clerk credentials.  
-2. **Navigate** to the “Attendance” page.  
-3. **Allow** the browser to access your webcam.  
-4. The UI will display a live video feed. When a known face is detected, a green check appears and the table below updates:
-
-```
-+----------------+---------------------+-------------------+
-| Employee Name  | Check‑in Time       | Status            |
-+----------------+---------------------+-------------------+
-| Alice Johnson  | 2026‑06‑02 09:01:12 | ✅ Present         |
-| Bob Smith      | 2026‑06‑02 09:03:45 | ✅ Present         |
-+----------------+---------------------+-------------------+
-```
-
-The same JSON payload is returned from the Flask endpoint:
-
-```json
-{
-  "matched": true,
-  "name": "Alice Johnson",
-  "timestamp": "2026-06-02T09:01:12.345Z"
-}
-```
-
----  
-
-## 🔧 Configuration  
-
-| File / Variable | Type | Default | Description |
-|-----------------|------|---------|-------------|
-| `UI/src/middleware.ts → config.matcher` | `string[]` | See source | URL patterns that the Clerk middleware protects. |
-| `UI/postcss.config.js` | JS object | `{ tailwindcss: {}, autoprefixer: {} }` | Tailwind & Autoprefixer plugins for the UI build pipeline. |
-| `backend/.env` (to be created) | – | – | Should contain `FLASK_SECRET_KEY`, `DATABASE_URL`, `CLERK_JWT_ISSUER`, etc. |
-| `UI/.env.local` | – | – | Contains `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and API base URL (`NEXT_PUBLIC_API_URL`). |
-
-*Add additional keys as your deployment grows (e.g., `SMTP_HOST` for email notifications).*
-
----  
-
-## 📚 API Reference / Usage  
-
-### Flask endpoints  
-
-| Method | Path | Description | Example response |
-|--------|------|-------------|------------------|
-| `POST` | `/api/recognize` | Accepts a base64‑encoded image, runs face matching, returns match status. | `{ "matched": true, "name": "Bob Smith", "timestamp": "2026-06-02T09:03:45Z" }` |
-| `GET` | `/api/attendance` | Returns the list of all attendance records for the current day. | `[ { "name": "Alice", "timestamp": "..."} ]` |
-| `POST` | `/api/register` | Uploads a new face encoding for a user (admin only). | `{ "success": true, "id": 42 }` |
-
-### Frontend utilities  
-
-```ts
-// src/lib/utils.ts
-import { cn } from "./utils";
-
-/**
- * Merge Tailwind class strings safely.
- * @param inputs - any number of class name strings, arrays or objects.
- * @returns a single string with duplicate utilities collapsed.
- */
-export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
-}
-```
-
-### Middleware  
-
-```ts
-// src/middleware.ts
-import { clerkMiddleware } from "@clerk/nextjs/server";
-
-export default clerkMiddleware();
-
-export const config = {
-  matcher: [
-    // Protect all pages except static assets and Next.js internals
-    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
-    // Always protect API routes
-    '/(api|trpc)(.*)',
-  ],
-};
-```
-
----  
-
-## 🗂️ Project Structure  
-
-```
-attendence/
-├─ face__recognition-main/
-│  ├─ UI/                         # Next.js frontend
-│  │  ├─ src/
-│  │  │  ├─ lib/
-│  │  │  │  └─ utils.ts          # class‑name helper (cn)
-│  │  │  ├─ middleware.ts        # Clerk auth middleware
-│  │  │  └─ pages/…              # Next.js pages (login, attendance, etc.)
-│  │  ├─ postcss.config.js        # Tailwind + Autoprefixer config
-│  │  └─ tailwind.config.js       # Tailwind theme (not shown)
-│  └─ face_recognition_flask/     # Flask backend
-│     ├─ app.py                    # Flask app entry point (not shown)
-│     ├─ requirements.txt          # Python deps (face_recognition, Flask, etc.)
-│     └─ venv/                     # Virtual environment (generated)
-├─ .gitignore
-├─ README.md                      # ← this file
-└─ LICENSE                        # MIT License
-```
-
----  
-
-## 🧪 Running Tests  
-
-The repository currently ships without a test suite, but a typical setup would be:
-
-```bash
-# Backend tests (pytest)
-cd face__recognition-main/face_recognition_flask
-source venv/bin/activate
-pytest tests/
-
-# Frontend tests (jest)
-cd ../../UI
-npm run test
-```
-
-Add tests under `tests/` for Flask and `__tests__/` for the UI to enable CI later.  
-
----  
-
-## 🤝 Contributing  
-
-We welcome contributions! Follow these steps to get started:
-
-1. **Fork** the repository and clone your fork.  
-2. **Create a branch** for your feature or bug‑fix:  
-   ```bash
-   git checkout -b feat/awesome-feature
-   ```  
-3. **Install** the development dependencies (see *Installation*).  
-4. **Write code** adhering to the existing style:  
-   * Python – `black`, `isort`, `flake8`.  
-   * TypeScript – `eslint` with the `airbnb` config, `prettier`.  
-5. **Add tests** for any new functionality.  
-6. **Run the full test suite** (`pytest` + `npm test`).  
-7. **Commit** with a clear message and push:  
-   ```bash
-   git push origin feat/awesome-feature
-   ```  
-8. Open a **Pull Request** against the `main` branch.  
-9. PRs will be reviewed by maintainers; once approved they will be merged.  
-
----  
-
-## 📄 License  
-
-This project is licensed under the **MIT License** – see the `LICENSE` file for details.
+## Docs & license
+[AUDIT.md](AUDIT.md) · [BENCHMARKS.md](BENCHMARKS.md) · [SECURITY.md](SECURITY.md) (OWASP) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
+License: **GPL-3.0-or-later** (see [LICENSE](LICENSE)).

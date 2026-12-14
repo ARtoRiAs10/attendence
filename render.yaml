@@ -1,0 +1,15 @@
+# Backend on Render (free web service). UI stays on Vercel (already deployed there).
+services:
+  - type: web
+    name: attendence-backend
+    runtime: docker
+    dockerfilePath: ./face__recognition-main/face_recognition_flask/Dockerfile
+    dockerContext: ./face__recognition-main/face_recognition_flask
+    healthCheckPath: /health
+    envVars:
+      - key: CORS_ORIGINS
+        value: https://attendence-lilac.vercel.app
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: PORT
+        value: "8080"

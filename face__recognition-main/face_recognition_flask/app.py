@@ -1,500 +1,223 @@
-# import cv2
-# import os
-# import numpy as np
-# from flask import Flask, request, jsonify
-# from flask_cors import CORS
-# from datetime import date, datetime
-# from sklearn.neighbors import KNeighborsClassifier
-# import pandas as pd
-# import joblib
+"""VeriFind/Attendence Flask API (production).
 
-# # --- SETUP ---
-# app = Flask(__name__)
-# CORS(app)
+Endpoints (back-compatible with the Next.js UI):
+  GET  /health          liveness
+  GET  /                today's attendance
+  POST /start           upload attendance_image -> mark recognized faces
+  POST /add             enroll user_image + newusername/newuserid (ADMIN token)
 
-# nimgs = 10
-# datetoday = date.today().strftime("%m_%d_%y")
-# datetoday2 = date.today().strftime("%d-%B-%Y")
+Security: pickle model loading removed (RCE risk) — centroids are plain JSON.
+Uploads size-capped, enrollment admin-gated + path-traversal-safe, debug off
+unless FLASK_DEBUG=1, security headers on every response.
+Face detection/matching sit behind injectable seams for tests (no camera needed).
+"""
+from __future__ import annotations
 
-# # Ensure 'haarcascade_frontalface_default.xml' is in the same folder
-# face_detector = cv2.CascadeClassifier('haarcascade_frontalface_default.xml')
-
-# # Ensure directories exist
-# if not os.path.isdir('Attendance'): os.makedirs('Attendance')
-# if not os.path.isdir('static'): os.makedirs('static')
-# if not os.path.isdir('static/faces'): os.makedirs('static/faces')
-
-# if f'Attendance-{datetoday}.csv' not in os.listdir('Attendance'):
-#     with open(f'Attendance/Attendance-{datetoday}.csv', 'w') as f:
-#         f.write('Name,Roll,Time')
-
-# # --- HELPER FUNCTIONS ---
-# def totalreg():
-#     return len(os.listdir('static/faces'))
-
-# def extract_faces(img):
-#     try:
-#         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-#         face_points = face_detector.detectMultiScale(gray, 1.2, 5, minSize=(20, 20))
-#         return face_points
-#     except:
-#         return []
-
-# def identify_face(facearray):
-#     model = joblib.load('static/face_recognition_model.pkl')
-#     return model.predict(facearray)
-
-# def train_model():
-#     faces = []
-#     labels = []
-#     userlist = os.listdir('static/faces')
-    
-#     if not userlist: return
-
-#     for user in userlist:
-#         for imgname in os.listdir(f'static/faces/{user}'):
-#             img = cv2.imread(f'static/faces/{user}/{imgname}')
-#             if img is None: continue
-#             resized_face = cv2.resize(img, (50, 50))
-#             faces.append(resized_face.ravel())
-#             labels.append(user)
-            
-#     if len(faces) > 0:
-#         faces = np.array(faces)
-#         knn = KNeighborsClassifier(n_neighbors=5)
-#         knn.fit(faces, labels)
-#         joblib.dump(knn, 'static/face_recognition_model.pkl')
-
-# def extract_attendance():
-#     try:
-#         df = pd.read_csv(f'Attendance/Attendance-{datetoday}.csv')
-#         names = df['Name'].tolist()
-#         rolls = df['Roll'].tolist()
-#         times = df['Time'].tolist()
-#         l = len(df)
-#         return names, rolls, times, l
-#     except:
-#         return [], [], [], 0
-
-# def add_attendance(name):
-#     username = name.split('_')[0]
-#     userid = name.split('_')[1]
-#     current_time = datetime.now().strftime("%H:%M:%S")
-
-#     df = pd.read_csv(f'Attendance/Attendance-{datetoday}.csv')
-#     if int(userid) not in list(df['Roll']):
-#         with open(f'Attendance/Attendance-{datetoday}.csv', 'a') as f:
-#             f.write(f'\n{username},{userid},{current_time}')
-
-# # --- ROUTES ---
-
-# @app.route('/')
-# def home():
-#     names, rolls, times, l = extract_attendance()
-#     return jsonify({"names": names, "rolls": rolls, "times": times, "l": l})
-
-# # 1. START ATTENDANCE
-# @app.route('/start', methods=['GET'])
-# def start():
-#     if 'face_recognition_model.pkl' not in os.listdir('static'):
-#         return jsonify({"mess": "There is no trained model. Please add a new user first."})
-
-#     cap = cv2.VideoCapture(0)
-#     if not cap.isOpened():
-#          return jsonify({"mess": "Could not open Camera. If on Codespaces, this feature is disabled."}), 500
-
-#     ret = True
-#     while ret:
-#         ret, frame = cap.read()
-#         if not ret: break
-        
-#         if len(extract_faces(frame)) > 0:
-#             (x, y, w, h) = extract_faces(frame)[0]
-#             cv2.rectangle(frame, (x, y), (x+w, y+h), (86, 32, 251), 1)
-#             face = cv2.resize(frame[y:y+h, x:x+w], (50, 50))
-#             identified_person = identify_face(face.reshape(1, -1))[0]
-#             add_attendance(identified_person)
-#             cv2.putText(frame, f'{identified_person}', (x,y-15), cv2.FONT_HERSHEY_COMPLEX, 1, (255,255,255), 1)
-        
-#         cv2.imshow('Attendance', frame)
-#         if cv2.waitKey(1) == 27: # Press ESC to exit
-#             break
-            
-#     cap.release()
-#     cv2.destroyAllWindows()
-    
-#     names, rolls, times, l = extract_attendance()
-#     return jsonify({"names": names, "rolls": rolls, "times": times, "l": l})
-
-# # 2. ADD USER (Fixed: Uses logic from your original code)
-# @app.route('/add', methods=['POST'])
-# def add():
-#     newusername = request.form.get('newusername')
-#     newuserid = request.form.get('newuserid')
-
-#     if not newusername or not newuserid:
-#         return jsonify({"success": False, "message": "Name and ID required"}), 400
-
-#     userimagefolder = 'static/faces/'+newusername+'_'+str(newuserid)
-#     if not os.path.isdir(userimagefolder):
-#         os.makedirs(userimagefolder)
-
-#     cap = cv2.VideoCapture(0)
-    
-#     # ERROR CHECK FOR CLOUD ENVIRONMENTS
-#     if not cap.isOpened():
-#         return jsonify({"success": False, "message": "Cannot open camera. Are you running this on GitHub Codespaces? Camera only works on Localhost."}), 500
-
-#     i, j = 0, 0
-#     while 1:
-#         _, frame = cap.read()
-#         faces = extract_faces(frame)
-#         for (x, y, w, h) in faces:
-#             cv2.rectangle(frame, (x, y), (x+w, y+h), (255, 0, 20), 2)
-#             cv2.putText(frame, f'Images Captured: {i}/{nimgs}', (30, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 0, 20), 2, cv2.LINE_AA)
-#             if j % 5 == 0:
-#                 name = newusername+'_'+str(i)+'.jpg'
-#                 cv2.imwrite(userimagefolder+'/'+name, frame[y:y+h, x:x+w])
-#                 i += 1
-#             j += 1
-#         if j == nimgs*5:
-#             break
-#         cv2.imshow('Adding new User', frame)
-#         if cv2.waitKey(1) == 27:
-#             break
-            
-#     cap.release()
-#     cv2.destroyAllWindows()
-    
-#     print('Training Model...')
-#     train_model()
-    
-#     return jsonify({"success": True, "message": "User added and model trained"})
-
-# if __name__ == '__main__':
-#     app.run(debug=True, host='0.0.0.0', port=8080)
-
-# import cv2
-# import os
-# import numpy as np
-# from flask import Flask, request, jsonify
-# from flask_cors import CORS
-# from datetime import date, datetime
-# from sklearn.neighbors import KNeighborsClassifier
-# import pandas as pd
-# import joblib
-
-# app = Flask(__name__)
-# CORS(app)
-
-# # --- CONFIG ---
-# datetoday = date.today().strftime("%m_%d_%y")
-
-# # Load Face Detector (Ensure xml file is in same folder)
-# face_detector = cv2.CascadeClassifier('haarcascade_frontalface_default.xml')
-
-# # Create directories
-# if not os.path.isdir('Attendance'): os.makedirs('Attendance')
-# if not os.path.isdir('static'): os.makedirs('static')
-# if not os.path.isdir('static/faces'): os.makedirs('static/faces')
-
-# # Create Daily CSV
-# if f'Attendance-{datetoday}.csv' not in os.listdir('Attendance'):
-#     with open(f'Attendance/Attendance-{datetoday}.csv', 'w') as f:
-#         f.write('Name,Roll,Time')
-
-# # --- HELPERS ---
-
-# def totalreg():
-#     return len(os.listdir('static/faces'))
-
-# def extract_faces(img):
-#     try:
-#         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-#         # Detect faces
-#         face_points = face_detector.detectMultiScale(gray, 1.2, 5, minSize=(20, 20))
-#         return face_points
-#     except:
-#         return []
-
-# def identify_face(facearray):
-#     model = joblib.load('static/face_recognition_model.pkl')
-#     return model.predict(facearray)
-
-# def train_model():
-#     faces = []
-#     labels = []
-#     userlist = os.listdir('static/faces')
-    
-#     if not userlist: return
-
-#     for user in userlist:
-#         for imgname in os.listdir(f'static/faces/{user}'):
-#             img_path = f'static/faces/{user}/{imgname}'
-#             img = cv2.imread(img_path)
-#             if img is None: continue
-#             # Resize to match the training size
-#             resized_face = cv2.resize(img, (50, 50))
-#             faces.append(resized_face.ravel())
-#             labels.append(user)
-
-#     if len(faces) > 0:
-#         faces = np.array(faces)
-#         knn = KNeighborsClassifier(n_neighbors=5)
-#         # Handle case where we have fewer than 5 total images in system
-#         if len(faces) < 5:
-#             knn = KNeighborsClassifier(n_neighbors=len(faces))
-#         knn.fit(faces, labels)
-#         joblib.dump(knn, 'static/face_recognition_model.pkl')
-
-# def extract_attendance():
-#     try:
-#         df = pd.read_csv(f'Attendance/Attendance-{datetoday}.csv')
-#         return df['Name'].tolist(), df['Roll'].tolist(), df['Time'].tolist(), len(df)
-#     except:
-#         return [], [], [], 0
-
-# def add_attendance(name):
-#     username = name.split('_')[0]
-#     userid = name.split('_')[1]
-#     current_time = datetime.now().strftime("%H:%M:%S")
-
-#     df = pd.read_csv(f'Attendance/Attendance-{datetoday}.csv')
-#     # Convert Roll to str for comparison to avoid type errors
-#     if str(userid) not in [str(x) for x in df['Roll']]:
-#         with open(f'Attendance/Attendance-{datetoday}.csv', 'a') as f:
-#             f.write(f'\n{username},{userid},{current_time}')
-
-# # --- ROUTES ---
-
-# @app.route('/')
-# def home():
-#     names, rolls, times, l = extract_attendance()
-#     return jsonify({"names": names, "rolls": rolls, "times": times, "l": l})
-
-# # 1. TAKE ATTENDANCE VIA IMAGE UPLOAD
-# @app.route('/start', methods=['POST'])
-# def start():
-#     if 'face_recognition_model.pkl' not in os.listdir('static'):
-#         return jsonify({"mess": "Model not trained. Add a user first."}), 400
-
-#     file = request.files.get('attendance_image')
-#     if not file:
-#         return jsonify({"mess": "No file uploaded"}), 400
-
-#     # Convert uploaded file to CV2 image
-#     filestr = file.read()
-#     npimg = np.frombuffer(filestr, np.uint8)
-#     frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
-
-#     if frame is None:
-#         return jsonify({"mess": "Invalid Image File"}), 400
-
-#     faces = extract_faces(frame)
-#     if len(faces) == 0:
-#         return jsonify({"mess": "No face detected in uploaded image"}), 200
-
-#     # Process all faces found in the image
-#     for (x, y, w, h) in faces:
-#         face = cv2.resize(frame[y:y+h, x:x+w], (50, 50))
-#         identified_person = identify_face(face.reshape(1, -1))[0]
-#         add_attendance(identified_person)
-
-#     names, rolls, times, l = extract_attendance()
-#     return jsonify({"names": names, "rolls": rolls, "times": times, "l": l})
-
-# # 2. ADD USER VIA IMAGE UPLOAD
-# @app.route('/add', methods=['POST'])
-# def add():
-#     newusername = request.form.get('newusername')
-#     newuserid = request.form.get('newuserid')
-#     file = request.files.get('user_image')
-
-#     if not newusername or not newuserid or not file:
-#         return jsonify({"success": False, "message": "Missing Name, ID or Image"}), 400
-
-#     userimagefolder = f'static/faces/{newusername}_{newuserid}'
-#     if not os.path.isdir(userimagefolder):
-#         os.makedirs(userimagefolder)
-
-#     # Convert uploaded file to CV2 image
-#     filestr = file.read()
-#     npimg = np.frombuffer(filestr, np.uint8)
-#     frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
-
-#     faces = extract_faces(frame)
-    
-#     if len(faces) == 0:
-#         return jsonify({"success": False, "message": "No face detected. Please upload a clear photo."}), 400
-
-#     # Get the largest face in the image
-#     (x, y, w, h) = faces[0]
-#     face_img = frame[y:y+h, x:x+w]
-
-#     # Save 5 copies of the face to ensure we have enough data for KNN (n_neighbors=5)
-#     # In a real app, you'd upload 5 different angles, but this is a quick hack for single upload.
-#     for i in range(5):
-#         cv2.imwrite(f'{userimagefolder}/{newusername}_{i}.jpg', face_img)
-
-#     print('Training Model...')
-#     train_model()
-    
-#     return jsonify({"success": True, "message": "User added and model trained."})
-
-# if __name__ == '__main__':
-#     app.run(debug=True, host='0.0.0.0', port=8080)
-import cv2
+import json
 import os
-import numpy as np
-from flask import Flask, request, jsonify
+import threading
+import time
+from pathlib import Path
+
+from flask import Flask, jsonify, request
 from flask_cors import CORS
-from datetime import date, datetime
-from sklearn.neighbors import KNeighborsClassifier
-import pandas as pd
-import joblib
 
-app = Flask(__name__)
-CORS(app, resources={r"/*": {"origins": "https://attendence-lilac.vercel.app"}})
+from attendance_core import AttendanceStore, FaceMatcher, ValidationError, parse_person_id, person_dir_name
 
-# --- CONFIG ---
-datetoday = date.today().strftime("%m_%d_%y")
+BASE = Path(__file__).resolve().parent
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "5")) * 1024 * 1024
 
-# Load Face Detector (Ensure XML file is in same folder)
-face_detector = cv2.CascadeClassifier('haarcascade_frontalface_default.xml')
 
-# Create directories
-os.makedirs('Attendance', exist_ok=True)
-os.makedirs('static', exist_ok=True)
-os.makedirs('static/faces', exist_ok=True)
+def _load_cv2():
+    import cv2  # local import: tests/unit imports stay light
+    return cv2
 
-# Create daily CSV if not exists
-csv_file = f'Attendance/Attendance-{datetoday}.csv'
-if not os.path.isfile(csv_file):
-    with open(csv_file, 'w') as f:
-        f.write('Name,Roll,Time')
 
-# Helper Functions
-def totalreg():
-    return len(os.listdir('static/faces'))
+class FaceService:
+    """Production face pipeline (OpenCV Haar + pixel-embedding centroids)."""
 
-def extract_faces(img):
-    try:
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        face_points = face_detector.detectMultiScale(gray, 1.2, 5, minSize=(20, 20))
-        return face_points
-    except Exception:
-        return []
+    def __init__(self, base: Path):
+        self.base = base
+        self.faces_dir = base / "static" / "faces"
+        self.centroids_path = base / "static" / "centroids.json"
+        self._cv2 = None
+        self._detector = None
+        self.matcher: FaceMatcher = FaceMatcher()
+        self._loaded = False
 
-def identify_face(facearray):
-    model_path = 'static/face_recognition_model.pkl'
-    if not os.path.isfile(model_path):
-        return []
-    model = joblib.load(model_path)
-    return model.predict(facearray)
+    def _ensure(self):
+        if self._loaded:
+            return
+        self._loaded = True
+        if self.centroids_path.is_file():
+            try:
+                self.matcher = FaceMatcher(json.loads(self.centroids_path.read_text()))
+                return
+            except (ValueError, TypeError):
+                pass
+        self.train()
 
-def train_model():
-    faces = []
-    labels = []
-    userlist = os.listdir('static/faces')
-    if not userlist: 
-        return
-    for user in userlist:
-        for imgname in os.listdir(f'static/faces/{user}'):
-            img_path = f'static/faces/{user}/{imgname}'
-            img = cv2.imread(img_path)
-            if img is None: continue
-            resized_face = cv2.resize(img, (50, 50))
-            faces.append(resized_face.ravel())
-            labels.append(user)
-    if len(faces) > 0:
-        faces = np.array(faces)
-        knn = KNeighborsClassifier(n_neighbors=min(5,len(faces)))
-        knn.fit(faces, labels)
-        joblib.dump(knn, 'static/face_recognition_model.pkl')
+    def detect_boxes(self, frame):
+        cv2 = self._cv2 or _load_cv2()
+        if self._detector is None:
+            self._detector = cv2.CascadeClassifier(str(self.base / "haarcascade_frontalface_default.xml"))
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return [(int(x), int(y), int(w), int(h)) for (x, y, w, h) in self._detector.detectMultiScale(gray, 1.2, 5, minSize=(20, 20))]
 
-def extract_attendance():
-    try:
-        df = pd.read_csv(csv_file)
-        return df['Name'].tolist(), df['Roll'].tolist(), df['Time'].tolist(), len(df)
-    except Exception:
-        return [], [], [], 0
+    def detect_and_embed(self, frame) -> list[list[float]]:
+        cv2 = self._cv2 or _load_cv2()
+        out = []
+        for (x, y, w, h) in self.detect_boxes(frame):
+            face = cv2.resize(frame[y:y + h, x:x + w], (50, 50))
+            out.append([float(v) for v in face.ravel()])
+        return out
 
-def add_attendance(name):
-    username = name.split('_')[0]
-    userid = name.split('_')[1]
-    current_time = datetime.now().strftime("%H:%M:%S")
+    def largest_face_crop(self, frame):
+        boxes = self.detect_boxes(frame)
+        if not boxes:
+            return None
+        x, y, w, h = max(boxes, key=lambda b: b[2] * b[3])
+        return frame[y:y + h, x:x + w]
 
-    df = pd.read_csv(csv_file)
-    if str(userid) not in [str(x) for x in df['Roll']]:
-        with open(csv_file, 'a') as f:
-            f.write(f'\n{username},{userid},{current_time}')
+    def decode(self, data: bytes):
+        cv2 = self._cv2 or _load_cv2()
+        import numpy as np
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValidationError("Invalid image file")
+        return img
 
-# Routes
+    def identify(self, embeddings) -> list[str]:
+        self._ensure()
+        ids = []
+        for emb in embeddings:
+            hit = self.matcher.identify(emb)
+            if hit:
+                ids.append(hit[0])
+        return ids
 
-@app.route('/')
-def home():
-    names, rolls, times, l = extract_attendance()
-    return jsonify({"names": names, "rolls": rolls, "times": times, "l": l})
+    def train(self):
+        cv2 = self._cv2 or _load_cv2()
+        from attendance_core import FaceMatcher as FM
+        samples: dict[str, list[list[float]]] = {}
+        if self.faces_dir.is_dir():
+            for person in sorted(p.name for p in self.faces_dir.iterdir() if p.is_dir()):
+                try:
+                    parse_person_id(person)
+                except ValidationError:
+                    continue
+                vecs = []
+                for img in sorted((self.faces_dir / person).glob("*.jpg")):
+                    frame = cv2.imread(str(img))
+                    if frame is None:
+                        continue
+                    vecs.append([float(v) for v in cv2.resize(frame, (50, 50)).ravel()])
+                if vecs:
+                    samples[person] = vecs
+        self.matcher = FM.from_samples(samples)
+        self.centroids_path.parent.mkdir(parents=True, exist_ok=True)
+        self.centroids_path.write_text(json.dumps(self.matcher.centroids))
 
-# 1. TAKE ATTENDANCE VIA IMAGE UPLOAD
-@app.route('/start', methods=['POST'])
-def start():
-    model_path = 'static/face_recognition_model.pkl'
-    if not os.path.isfile(model_path):
-        return jsonify({"mess": "Model not trained. Add a user first."}), 400
 
-    file = request.files.get('attendance_image')
-    if not file:
-        return jsonify({"mess": "No file uploaded"}), 400
+def create_app(face_service=None, store=None, admin_token: str | None = None,
+               cors_origins: str | None = None, allow_unauthenticated: bool | None = None) -> Flask:
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+    origins = cors_origins if cors_origins is not None else os.environ.get("CORS_ORIGINS", "https://attendence-lilac.vercel.app")
+    CORS(app, resources={r"/*": {"origins": [o.strip() for o in origins.split(",") if o.strip()]}})
+    token = admin_token if admin_token is not None else os.environ.get("ADMIN_TOKEN", "")
+    unauth = (os.environ.get("ALLOW_UNAUTHENTIATED_ENROLLMENT") == "1") if allow_unauthenticated is None else allow_unauthenticated
+    svc = face_service or FaceService(BASE)
+    att = store or AttendanceStore(BASE / "Attendance")
+    hits: dict[str, list[float]] = {}
+    lock = threading.Lock()
 
-    filestr = file.read()
-    npimg = np.frombuffer(filestr, np.uint8)
-    frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
-    if frame is None:
-        return jsonify({"mess": "Invalid Image File"}), 400
+    @app.after_request
+    def headers(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("Content-Security-Policy", "default-src 'none'")
+        return resp
 
-    faces = extract_faces(frame)
-    if len(faces) == 0:
-        return jsonify({"mess": "No face detected in uploaded image"}), 200
+    @app.errorhandler(413)
+    def too_large(_e):
+        return jsonify({"success": False, "message": "Upload too large"}), 413
 
-    for (x, y, w, h) in faces:
-        face = cv2.resize(frame[y:y+h, x:x+w], (50, 50))
-        identified_person = identify_face(face.reshape(1, -1))
-        if len(identified_person) > 0:
-            add_attendance(identified_person[0])
+    @app.errorhandler(ValidationError)
+    def bad_input(e):
+        return jsonify({"success": False, "message": str(e)}), 400
 
-    names, rolls, times, l = extract_attendance()
-    return jsonify({"names": names, "rolls": rolls, "times": times, "l": l})
+    def rate_ok(key: str, limit: int = 60) -> bool:
+        now = time.monotonic()
+        with lock:
+            q = [t for t in hits.get(key, []) if now - t < 60]
+            if len(q) >= limit:
+                hits[key] = q
+                return False
+            q.append(now)
+            hits[key] = q
+            return True
 
-# 2. ADD USER VIA IMAGE UPLOAD (consistent with form keys)
-@app.route('/add', methods=['POST'])
-def add():
-    newusername = request.form.get('newusername')
-    newuserid = request.form.get('newuserid')
-    file = request.files.get('user_image')
+    def admin_gate():
+        if token:
+            return request.headers.get("X-Admin-Token", "") == token
+        return unauth
 
-    if not newusername or not newuserid or not file:
-        return jsonify({"success": False, "message": "Missing Name, ID or Image"}), 400
+    @app.get("/health")
+    def health():
+        return jsonify({"status": "ok", "enrolled": len(getattr(svc.matcher, "centroids", {})) if hasattr(svc, "matcher") else 0})
 
-    user_folder = f'static/faces/{newusername}_{newuserid}'
-    os.makedirs(user_folder, exist_ok=True)
+    @app.get("/")
+    def home():
+        recs = att.records()
+        return jsonify({"names": [r.name for r in recs], "rolls": [r.roll for r in recs],
+                        "times": [r.time for r in recs], "l": len(recs)})
 
-    filestr = file.read()
-    npimg = np.frombuffer(filestr, np.uint8)
-    frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+    @app.post("/start")
+    def start():
+        if not rate_ok(request.remote_addr or "unknown"):
+            return jsonify({"success": False, "message": "rate limited"}), 429
+        f = request.files.get("attendance_image")
+        if not f:
+            return jsonify({"mess": "No file uploaded"}), 400
+        frame = svc.decode(f.read())
+        embeddings = svc.detect_and_embed(frame)
+        if not embeddings:
+            return jsonify({"mess": "No face detected in uploaded image"}), 200
+        for pid in svc.identify(embeddings):
+            att.mark(pid)
+        recs = att.records()
+        return jsonify({"names": [r.name for r in recs], "rolls": [r.roll for r in recs],
+                        "times": [r.time for r in recs], "l": len(recs)})
 
-    faces = extract_faces(frame)
-    if len(faces) == 0:
-        return jsonify({"success": False, "message": "No face detected. Please upload a clear photo."}), 400
+    @app.post("/add")
+    def add():
+        if not admin_gate():
+            if not token:
+                return jsonify({"success": False, "message": "enrollment disabled: set ADMIN_TOKEN"}), 503
+            return jsonify({"success": False, "message": "unauthorized"}), 401
+        name = request.form.get("newusername", "")
+        roll = request.form.get("newuserid", "")
+        f = request.files.get("user_image")
+        if not name or not roll or not f:
+            return jsonify({"success": False, "message": "Missing Name, ID or Image"}), 400
+        folder = svc.faces_dir / person_dir_name(name, roll)
+        frame = svc.decode(f.read())
+        crop = svc.largest_face_crop(frame) if hasattr(svc, "largest_face_crop") else None
+        if crop is None:
+            return jsonify({"success": False, "message": "No face detected. Please upload a clear photo."}), 400
+        folder.mkdir(parents=True, exist_ok=True)
+        cv2 = _load_cv2()
+        for i in range(5):
+            cv2.imwrite(str(folder / f"{name.strip()}_{i}.jpg"), crop)
+        svc.train()
+        return jsonify({"success": True, "message": "User added and model trained."})
 
-    (x, y, w, h) = faces[0]
-    face_img = frame[y:y+h, x:x+w]
+    return app
 
-    for i in range(5):
-        cv2.imwrite(f'{user_folder}/{newusername}_{i}.jpg', face_img)
 
-    train_model()
-    return jsonify({"success": True, "message": "User added and model trained."})
+app = create_app()
 
-if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=8080)
+if __name__ == "__main__":
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))

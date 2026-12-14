@@ -1,0 +1,4 @@
+venv/
+Attendance/
+__pycache__/
+*.pkl
