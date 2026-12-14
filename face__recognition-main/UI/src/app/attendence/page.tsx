@@ -478,30 +478,35 @@ import { Input } from "@/components/ui/input";
 // Change to your backend URL (make sure port 8080 is specified)
 const BACKEND_URL = "https://ubiquitous-xylophone-7q5grgx9wwpfx5qq-8080.app.github.dev";
 
-interface AttendancePageProps {
-  mess?: string;
-  l: number;
-  names: string[];
-  rolls: string[];
-  times: string[];
-  totalreg: number;
-}
-
-const AttendencePage: React.FC<AttendancePageProps> = ({
-  names,
-  rolls,
-  times,
-  l,
-  totalreg,
-}) => {
+// Next.js pages receive route props (params/searchParams), not attendance
+// data — state starts empty and is populated from the backend on mount.
+const AttendencePage: React.FC = () => {
   const [attendanceData, setAttendanceData] = useState({
-    names: names || [],
-    rolls: rolls || [],
-    times: times || [],
-    l: l || 0,
+    names: [] as string[],
+    rolls: [] as string[],
+    times: [] as string[],
+    l: 0,
   });
 
-  const [userCount, setUserCount] = useState(totalreg || 0);
+  const [userCount, setUserCount] = useState(0);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${BACKEND_URL}/`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data) {
+          setAttendanceData({ names: data.names || [], rolls: data.rolls || [], times: data.times || [], l: data.l || 0 });
+          setUserCount(data.totalreg || 0);
+        }
+      } catch {
+        // Backend unreachable (e.g. Codespaces URL stale): page still renders, uploads surface errors.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
   const { userId } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
 
