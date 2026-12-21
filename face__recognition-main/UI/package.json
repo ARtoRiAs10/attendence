@@ -14,7 +14,7 @@
     "@clerk/nextjs": "^6.0.2",
     "@emailjs/browser": "^4.4.1",
     "@radix-ui/react-label": "^2.1.0",
-    "@tabler/icons-react": "^3.21.0",
+    "@tabler/icons-react": "^3.59.0",
     "@tsparticles/engine": "^3.9.1",
     "@tsparticles/react": "^3.0.0",
     "@tsparticles/slim": "^3.9.1",
